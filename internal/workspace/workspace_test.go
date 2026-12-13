@@ -3,11 +3,11 @@ package workspace_test
 import (
 	"context"
 	"errors"
-	"github.com/cohesian-tools/workit/internal/graph"
-	"github.com/cohesian-tools/workit/internal/index"
-	"github.com/cohesian-tools/workit/internal/void"
-	"github.com/cohesian-tools/workit/internal/workdir"
-	"github.com/cohesian-tools/workit/internal/workspace"
+	"github.com/microships/workit/internal/graph"
+	"github.com/microships/workit/internal/index"
+	"github.com/microships/workit/internal/void"
+	"github.com/microships/workit/internal/workdir"
+	"github.com/microships/workit/internal/workspace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -337,5 +337,49 @@ func TestExcludedManagementDirectoriesNeverEnterSyncPlans(t *testing.T) {
 	}
 	if _, _, err := s.Repositories(ctx, filepath.Join(root, "scripts"), "status", nil, workspace.Options{}); err == nil {
 		t.Fatal("excluded directory selected root implicitly")
+	}
+}
+
+func TestDependenciesPreserveScopeAndPreventDanglingRemoval(t *testing.T) {
+	root, s, _ := fixture(t)
+	add(t, s, root, "apps")
+	apps := filepath.Join(root, "apps")
+	add(t, s, apps, "org/site.git")
+	add(t, s, root, "org/core.git")
+	add(t, s, root, "org/other.git")
+	if _, _, err := s.Edge(ctx, apps, "core", "site", false, workspace.Options{}); err == nil {
+		t.Fatal("edited consumer outside scope")
+	}
+	if _, _, err := s.Edge(ctx, apps, "site", "core", false, workspace.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := s.Graph(ctx, apps, "", false, true)
+	if err != nil || len(report.Status) != 2 || report.Status["core"].State == nil || report.Status["apps/site"].State == nil {
+		t.Fatalf("scope and cross-namespace edge: %+v %v", report, err)
+	}
+	if _, _, err := s.Remove(ctx, root, "apps", yes); err == nil {
+		t.Fatal("removed consumer subtree without removing edge")
+	}
+	if _, err := os.Stat(apps); err != nil {
+		t.Fatal("consumer moved before validation", err)
+	}
+	if err := os.Rename(filepath.Join(root, "core"), filepath.Join(root, ".absent")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Sync(ctx, root, "index", "prune", workspace.Options{}); err == nil {
+		t.Fatal("pruned referenced dependency")
+	}
+	report, err = s.Graph(ctx, root, "site", false, true)
+	if err == nil || report.Status["core"].Err == nil || report.Status["apps/site"].State == nil {
+		t.Fatalf("expected partial report: %+v %v", report, err)
+	}
+	if _, _, err := s.Edge(ctx, root, "site", "core", true, yes); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Sync(ctx, root, "index", "prune", workspace.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := load(t, s, root).ByPath()["core"]; ok {
+		t.Fatal("unreferenced missing node was not pruned")
 	}
 }

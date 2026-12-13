@@ -4,22 +4,23 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/cohesian-tools/workit/internal/cli"
-	gitadapter "github.com/cohesian-tools/workit/internal/git"
-	"github.com/cohesian-tools/workit/internal/index"
-	"github.com/cohesian-tools/workit/internal/void"
-	"github.com/cohesian-tools/workit/internal/workdir"
-	"github.com/cohesian-tools/workit/internal/workspace"
+	"github.com/microships/workit/internal/cli"
+	gitadapter "github.com/microships/workit/internal/git"
+	"github.com/microships/workit/internal/index"
+	"github.com/microships/workit/internal/viewer"
+	"github.com/microships/workit/internal/void"
+	"github.com/microships/workit/internal/workdir"
+	"github.com/microships/workit/internal/workspace"
 	"os"
 	"os/signal"
 	"syscall"
 )
 
-var Version = "0.2.0"
+var Version = "0.3.0"
 
 func Main() {
 	git := gitadapter.Client{}
-	service := workspace.Service{Store: index.Store{}, Disk: workdir.Disk{Git: git}, Git: git, Void: void.Vault{}}
+	service := workspace.Service{Viewer: viewer.Server{}, Store: index.Store{}, Disk: workdir.Disk{Git: git}, Git: git, Void: void.Vault{}}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := cli.New(service, Version).ExecuteContext(ctx); err != nil {

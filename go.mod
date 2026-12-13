@@ -1,4 +1,4 @@
-module github.com/cohesian-tools/workit
+module github.com/microships/workit
 
 go 1.25.0
 

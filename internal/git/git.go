@@ -5,8 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/cohesian-tools/workit/internal/graph"
-	"github.com/cohesian-tools/workit/internal/workspace"
+	"github.com/microships/workit/internal/graph"
+	"github.com/microships/workit/internal/workspace"
 	"net/url"
 	"os"
 	"os/exec"
@@ -135,7 +135,7 @@ func (c Client) Clone(ctx context.Context, directory, repository, protocol strin
 	return nil
 }
 
-func (Client) Inspect(ctx context.Context, directory string) (workspace.RepoState, error) {
+func inspectHead(ctx context.Context, directory string) (workspace.RepoState, error) {
 	var state workspace.RepoState
 	raw, err := command(ctx, directory, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--ahead-behind", "--untracked-files=normal")
 	if err != nil {
@@ -174,12 +174,9 @@ func (Client) Inspect(ctx context.Context, directory string) (workspace.RepoStat
 		}
 	}
 	if state.Ahead > 0 && state.Behind > 0 {
-		if _, err := command(ctx, directory, "merge-base", "HEAD", "@{upstream}"); err != nil {
-			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-				return state, err
-			}
-			state.Unrelated = true
+		state.Unrelated, err = unrelated(ctx, directory, "HEAD", "@{upstream}")
+		if err != nil {
+			return state, err
 		}
 	}
 	return state, nil
@@ -189,7 +186,7 @@ func (c Client) Preflight(ctx context.Context, directory, operation string, args
 	if operation == "status" || operation == "fetch" {
 		return nil
 	}
-	state, err := c.Inspect(ctx, directory)
+	state, err := inspectHead(ctx, directory)
 	if err != nil {
 		return err
 	}
@@ -262,7 +259,7 @@ func (c Client) Run(ctx context.Context, directory, operation string, args []str
 		}
 		return command(ctx, directory, "merge", "--ff-only", "--no-edit", "refs/remotes/origin/"+args[1])
 	case "push":
-		state, err := c.Inspect(ctx, directory)
+		state, err := inspectHead(ctx, directory)
 		if err != nil {
 			return "", err
 		}

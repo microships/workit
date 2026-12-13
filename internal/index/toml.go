@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"github.com/cohesian-tools/workit/internal/graph"
+	"github.com/microships/workit/internal/graph"
 	"github.com/pelletier/go-toml/v2"
 	"os"
 	"path/filepath"

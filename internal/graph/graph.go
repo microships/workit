@@ -28,6 +28,7 @@ type Index struct {
 	Protocol string   `toml:"protocol"`
 	Exclude  []string `toml:"exclude,omitempty"`
 	Nodes    []Node   `toml:"nodes"`
+	Edges    []Edge   `toml:"edges,omitempty"`
 }
 
 var name = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -149,7 +150,7 @@ func (i Index) Validate() error {
 			return fmt.Errorf("%s: missing composite parent", node.Path)
 		}
 	}
-	return nil
+	return validateEdges(i.Edges, nodes)
 }
 
 func (i Index) Select(relative string) Node {

@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workit · Dependency graph</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px -apple-system,BlinkMacSystemFont,Inter,"Segoe UI",sans-serif;color:#172a33;--border:#dfe6e9;--sub:#62727e;--teal:#00755f;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+body{margin:0;display:grid;grid-template:60px minmax(0,1fr)/256px minmax(0,1fr);height:100dvh}
+button,input,select{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;border:0;border-radius:7px;background:transparent;white-space:nowrap}
+button:hover{background:#eef3f5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #128d78;outline-offset:1px}
+button svg,.icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
+header,.tools,.brand,.switch,.zoom,footer,.heading{display:flex;align-items:center}
+header{grid-column:1/-1;border-bottom:1px solid var(--border);padding:0 20px;gap:16px}
+.brand{font-size:19px;font-weight:680;letter-spacing:-.6px;gap:9px}
+.brand svg{width:29px;height:29px}
+.heading{border-left:1px solid var(--border);padding-left:16px;font-size:15px;font-weight:540}
+#count{color:var(--sub);font-size:13px;margin-left:auto}
+#export,.zoom{box-shadow:0 1px 2px #203c4810;background:white;border:1px solid #d7dfe3}
+#export{padding:8px 12px;font-weight:540;font-size:13px}
+#export:hover{background:#f6faf9}
+aside{border-right:1px solid var(--border);padding:18px 12px 0;display:flex;flex-direction:column;min-height:0}
+.search{position:relative;display:flex;align-items:center;margin:0 4px 12px;color:var(--sub)}
+.search svg{position:absolute;left:10px}
+input{min-width:0;width:100%;border:1px solid #d7dfe3;border-radius:8px;padding:10px 8px 10px 34px;font-size:13px}
+#list{overflow:auto;padding-bottom:14px;scrollbar-width:thin;scrollbar-color:#d7dfe3 transparent}
+.group{padding:13px 10px 6px;font:11px var(--mono);color:#6c7b85;overflow-wrap:anywhere}
+.repo{justify-content:flex-start;width:100%;height:34px;font-size:13px;text-align:left;gap:9px;padding:0 10px}
+.repo span{overflow:hidden;text-overflow:ellipsis}
+.repo svg{color:#83919a;width:15px}
+.repo[aria-pressed=true]{background:#dcf4ed;color:#006451;font-weight:600}
+.repo[aria-pressed=true] svg{color:inherit}
+.mod{margin-left:auto;border-radius:50%;width:7px;height:7px;flex:none;background:#dc8523}
+main{min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;position:relative;background:#f8fafb}
+.tools{gap:10px;justify-content:space-between;padding:12px 18px;background:#fff;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.switch{background:#edf1f3;border-radius:9px;padding:3px}
+.switch button{padding:7px 12px;font-size:13px;color:#52636d;font-weight:530}
+.switch button[aria-pressed=true]{color:#162b35;box-shadow:0 1px 4px #16313c22;background:#fff}
+#summary{font-size:13px;color:var(--sub)}
+#pane{position:relative;min-height:0;background-image:radial-gradient(#dbe3e7 .8px, transparent 1px);background-size:18px 18px;overflow:hidden}
+#canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;cursor:grab}
+#canvas.drag{cursor:grabbing}
+.node{cursor:pointer;outline:none}
+.node:hover rect,.node:focus-visible rect{stroke:#148670;stroke-width:2}
+.zoom{position:absolute;bottom:14px;left:16px;border-radius:8px;padding:3px}
+.zoom button{width:32px;height:30px}
+#percent{width:50px;text-align:center;font:12px var(--mono)}
+#fit{border-left:1px solid var(--border);border-radius:0;margin-left:4px}
+footer{background:#fff;border-top:1px solid var(--border);padding:17px 21px;gap:18px;justify-content:space-between}
+#repoInfo{min-width:0;overflow-wrap:anywhere;line-height:1.5}
+#path{font:600 13px var(--mono)}
+#head{font-size:13px;color:var(--sub);margin-top:5px}
+#matrix{display:grid;grid-template-columns:repeat(4,auto);gap:10px 20px;border-left:1px solid var(--border);padding-left:20px}
+.metric{font-size:11px;color:var(--sub);white-space:nowrap}
+.metric b{display:block;color:#96530e;font-size:13px;font-weight:580;margin-top:6px}
+.metric b.good{color:var(--teal)}
+.metric b.na{color:var(--sub)}
+#pick{display:none;min-width:0;max-width:100%;border:1px solid var(--border);border-radius:7px;background:white;padding:7px}
+#empty{position:absolute;left:8%;right:8%;top:40%;color:var(--sub);text-align:center}
+[hidden]{display:none!important}
+@media(max-width:1100px){body{grid-template-columns:219px minmax(0,1fr)}footer{flex-wrap:wrap;gap:12px}#matrix{border:0;padding:0}}
+@media(max-width:850px){body{grid-template-columns:100%;grid-template-rows:54px minmax(0,1fr)}aside,.heading{display:none}#pick{display:block;flex:1}header{gap:8px;padding:0 12px}.tools{padding:9px 12px}#summary{display:none}#export{margin-left:auto}footer{padding:12px}#matrix{gap:10px;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}.metric{white-space:normal}}
+@media(max-width:540px){#count{display:none}.switch button{padding:6px 9px}.switch svg{display:none}#pick{max-width:45%}.metric{font-size:10px}.metric b{font-size:12px}}
+</style>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b675b"/><path d="M9 10v12l14-12v12" stroke="#fff" stroke-width="2" fill="none"/><g fill="#91f3cb"><circle cx="9" cy="10" r="3"/><circle cx="23" cy="22" r="3"/></g></svg>Workit</div>
+  <div class="heading">Dependency graph</div>
+  <span id="count"></span>
+  <button id="export"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Export SVG</button>
+</header>
+<aside>
+  <label class="search"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="search" placeholder="Find a repository" aria-label="Find a repository"></label>
+  <nav id="list" aria-label="Repositories"></nav>
+</aside>
+<main>
+  <div class="tools">
+    <div class="switch">
+      <button id="focus"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Focus</button>
+      <button id="all"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>Overview</button>
+    </div>
+    <select id="pick" aria-label="Repository"></select>
+    <span id="summary"></span>
+  </div>
+  <div id="pane">
+    <svg id="canvas" aria-label="Repository graph, arrows point to dependencies" xmlns="http://www.w3.org/2000/svg">
+      <defs></defs><g id="scene"></g>
+    </svg>
+    <div class="zoom">
+      <button id="minus" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <span id="percent"></span>
+      <button id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></svg></button>
+      <button id="fit" aria-label="Fit graph" title="Fit graph"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+    </div>
+    <div id="empty" hidden>No repositories in this scope.</div>
+  </div>
+  <footer aria-live="polite">
+    <div id="repoInfo"><div id="path"></div><div id="head"></div></div>
+    <div id="matrix"></div>
+  </footer>
+</main>
+<script type="application/json" id="data">WORKIT_GRAPH_DATA</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {Nodes, Links, Focus} = JSON.parse($('data').textContent);
+const repos = new Map(Nodes.map(n=>[n.Path, {...n, consumers:[], deps:[]}]));
+for(const [a,b] of Links){
+  repos.get(a).deps.push(b);
+  repos.get(b).consumers.push(a);
+}
+const ids = [...repos.keys()].sort();
+const base = id => id.split('/').pop();
+const duplicates = new Set(ids.filter((p,i)=>ids.findIndex(other=>base(other)===base(p))!==i).map(base));
+const folder = id => id.includes('/') ? id.slice(0,id.lastIndexOf('/')) : '.';
+const degree = id => repos.get(id).consumers.length + repos.get(id).deps.length;
+let selected = Focus || ids.slice().sort((a,b)=>degree(b)-degree(a))[0];
+let overview = !Links.length, scale=1, tx=0, ty=0, bounds;
+const svg=$('canvas'), scene=$('scene'), ns=svg.namespaceURI;
+const ink='#1d3341', gray='#627582', blue='#5669c5', green='#09846b';
+function el(parent, tag, text, cls) {
+  const e=document.createElement(tag);
+  e.textContent=text;
+  if(cls)e.className=cls;
+  parent.append(e);
+  return e;
+}
+function mark(parent,tag,attrs,text) {
+  const e=document.createElementNS(ns,tag);
+  for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
+  if(text!=null)e.textContent=text;
+  parent.append(e);
+  return e;
+}
+for(const [id,color] of Object.entries({in:blue,out:green,faint:'#b3c3cc'})){
+  const m=mark(svg.querySelector('defs'),'marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto'});
+  mark(m,'path',{d:'M0 0L10 5L0 10Z',fill:color});
+}
+$('count').textContent=countLabel(ids.length,'repository','repositories')+'  ·  '+countLabel(Links.length,'edge');
+const buttons=new Map();
+for(const path of ids)$('pick').add(new Option(path,path));
+function drawList(){
+  $('list').replaceChildren();
+  buttons.clear();
+  const find=$('search').value.trim().toLowerCase();
+  let last;
+  for(const id of ids.filter(p=>p.toLowerCase().includes(find)).sort((a,b)=>folder(a).localeCompare(folder(b)))){
+    if(folder(id)!==last)el($('list'),'div',last=folder(id),'group');
+    const b=el($('list'),'button','','repo'), n=repos.get(id);
+    b.title=id;
+    const icon=mark(b,'svg',{viewBox:'0 0 24 24','aria-hidden':true});
+    mark(icon,'path',{d:'M5 18V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12v-4M9 7h6'});
+    el(b,'span',base(id));
+    if(n.Changes || n.Conflicts || n.Failed) el(b,'i','','mod').title=n.Failed?'Status unavailable':n.Head;
+    b.setAttribute('aria-pressed',id===selected);
+    b.onclick=()=>choose(id);
+    buttons.set(id,b);
+  }
+  if(!buttons.size)el($('list'),'div','No repositories found','group');
+}
+function countLabel(num,one,many=one+'s'){return num+' '+(num===1?one:many)}
+function details(){
+  const n=repos.get(selected);
+  $('path').textContent=n.Path;
+  $('head').textContent=n.Failed?'Status unavailable':n.Head || 'Git checks disabled';
+  $('matrix').replaceChildren();
+  $('matrix').hidden=!n.Matrix;
+  const labels=['main vs origin','stage vs origin','stage/main · local','stage/main · origin'];
+  n.Matrix?.forEach((v,i)=>{
+    const cell=el($('matrix'),'div',labels[i],'metric');
+    el(cell,'b',v==='='?'Synced':v==='—'?'Missing':v,v==='='?'good':v==='—'?'na':'');
+    cell.title='↑ ahead · ↓ behind · ! no visible common ancestor';
+  });
+  $('pick').value=selected;
+  for(const [id,b] of buttons)b.setAttribute('aria-pressed',selected===id);
+  $('focus').setAttribute('aria-pressed',!overview);
+  $('all').setAttribute('aria-pressed',overview);
+  $('summary').textContent=overview?'Consumer → dependency':!degree(selected)?'No declared links':countLabel(n.consumers.length,'consumer')+'  ·  '+countLabel(n.deps.length,'dependency','dependencies');
+}
+function choose(id,all=false){
+  selected=id;
+  overview=all;
+  draw();
+  buttons.get(id)?.scrollIntoView({block:'nearest'});
+}
+$('search').oninput=drawList;
+$('search').onkeydown=e=>{if(e.key==='Enter')buttons.values().next().value?.click()};
+$('pick').onchange=e=>choose(e.target.value);
+$('focus').onclick=()=>choose(selected);
+$('all').onclick=()=>choose(selected,true);
+</script>
+<script>
+const short=(s,k)=>s.length>k?s.slice(0,k-1)+'…':s;
+const text=(g,x,y,label,size,fill,weight=500,anchor='start')=>
+  mark(g,'text',{x,y,fill,'font-family':'-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif','font-size':size,'font-weight':weight,'text-anchor':anchor},label);
+function card({id,x,y,w,h},compact){
+  const n=repos.get(id), active=id===selected;
+  const g=mark(scene,'g',{transform:'translate('+x+' '+y+')',class:'node',role:'button',tabindex:0,'aria-label':'Focus '+id});
+  mark(g,'title',{},id+(n.Head?' · '+n.Head:''));
+  mark(g,'rect',{width:w,height:h,rx:compact?7:10,fill:active?'#095a50':'#fff',stroke:active?'#095a50':'#c9d6dc','stroke-width':1.25});
+  const label=duplicates.has(base(id))?id:base(id);
+  const title=text(g,compact?11:15,compact?22:23,label.length>25?'…'+label.slice(-24):label,compact?13:15,active?'#fff':ink,610);
+  if(title.getComputedTextLength()>w-28){
+    title.setAttribute('textLength',w-28);
+    title.setAttribute('lengthAdjust','spacingAndGlyphs');
+  }
+  if(!compact){
+    const subtitle=n.Failed?'Status unavailable':!n.Head?folder(id):
+      n.Branch+'  ·  '+(n.Conflicts?countLabel(n.Conflicts,'conflict'):n.Changes?countLabel(n.Changes,'edit'):'clean');
+    text(g,30,43,short(subtitle,29),12,active?'#ccede5':gray);
+    mark(g,'circle',{cx:18,cy:39,r:3.5,fill:n.Failed||n.Conflicts?'#dd6060':n.Changes?'#e99c38':active?'#89ebc4':n.Head?green:gray});
+  }
+  g.onclick=()=>{if(!moved)choose(id)};
+  g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(id)}};
+  return g;
+}
+function wire(d,type){
+  return mark(scene,'path',{d,fill:'none',stroke:type==='in'?blue:type==='out'?green:'#b3c3cc',
+    'stroke-width':type==='faint'?1.25:2,'marker-end':'url(#'+type+')'});
+}
+
+// Direct links have separate lanes and evenly spaced ports. The same
+// repository can appear on both sides when a relationship is mutual.
+function neighborhood(){
+  const n=repos.get(selected);
+  const left=n.consumers.slice().sort(),right=n.deps.slice().sort();
+  const w=213,h=56,step=69,dist=340;
+  const boxes=[{id:selected,x:-w/2,y:-h/2,w,h}];
+  const vertical=svg.clientWidth<680;
+  for(const [side,items] of [[-1,left],[1,right]]){
+    if(!items.length)continue;
+    const heading=(side<0?'CONSUMERS':'DEPENDENCIES')+'  ·  '+items.length;
+    const type=side<0?'in':'out';
+    const cols=Math.min(2,items.length);
+    const rows=Math.ceil(items.length/cols);
+    const rowY=side<0?-120-(rows-1)*step:120;
+    text(scene,vertical?-110:dist*side,vertical?rowY-42:-(items.length-1)*step/2-46,heading,11,side<0?blue:green,650,'middle').setAttribute('letter-spacing',1.3);
+    items.forEach((id,i)=>{
+      const cx=vertical?(i%cols-(cols-1)/2)*(w+48):dist*side;
+      const cy=vertical?rowY+Math.floor(i/cols)*step:(i-(items.length-1)/2)*step;
+      const offset=(i-(items.length-1)/2)/items.length;
+      if(vertical){
+        // Route through the gutter between columns, clear of every card.
+        const mid=side*(h/2+2), tip=cx===0?cy-side*(h/2+2):cy;
+        const end=cx===0?0:Math.sign(cx)*22;
+        const points=[[0,mid],[0,tip],[end,tip]];
+        if(!end)points.pop();
+        if(side<0)points.reverse();
+        wire('M'+points.map(p=>p.join(',')).join('L'),type);
+      }else{
+        const a=side*(w/2+1),b=cx-side*(w/2+2),y=offset*(h-8),mid=(a+b)/2;
+        wire(side<0?'M'+b+' '+cy+' C'+mid+' '+cy+' '+mid+' '+y+' '+a+' '+y:
+          'M'+a+' '+y+' C'+mid+' '+y+' '+mid+' '+cy+' '+b+' '+cy,type);
+      }
+      boxes.push({id,x:cx-w/2,y:cy-h/2,w,h});
+    });
+  }
+  for(const b of boxes)card(b,false);
+  if(!degree(selected))text(scene,0,61,'No direct links in this scope',13,gray,500,'middle');
+}
+
+// Form layers from the acyclic DFS edges. Keep back edges for drawing.
+function overviewGraph(){
+  const seen=new Set(),stack=new Set(),order=[],back=new Set();
+  function visit(id){
+    if(seen.has(id))return;
+    seen.add(id);stack.add(id);
+    for(const next of repos.get(id).deps){
+      if(stack.has(next))back.add(id+'>'+next);
+      else visit(next);
+    }
+    stack.delete(id);order.push(id);
+  }
+  ids.filter(id=>!repos.get(id).consumers.length).forEach(visit);
+  ids.forEach(visit);
+  const rank=new Map(ids.map(id=>[id,0]));
+  for(const id of order.reverse())for(const next of repos.get(id).deps){
+    if(!back.has(id+'>'+next))rank.set(next,Math.max(rank.get(next),rank.get(id)+1));
+  }
+  const levels=[],isolated=[],positions=new Map();
+  for(const id of ids){
+    if(degree(id))(levels[rank.get(id)]??=[]).push(id);
+    else isolated.push(id);
+  }
+  const w=181,h=34,dx=w+35,dy=69;
+  let y=0;
+  function row(items){
+    items.forEach((id,i)=>positions.set(id,{id,x:(i-(items.length-1)/2)*dx-w/2,y,w,h}));
+    y+=dy;
+  }
+  for(const items of levels)row(items);
+  const maxWidth=levels.reduce((n,r)=>Math.max(n,r.length),0);
+  const paths=[];
+  for(const [a,b] of Links){
+    const u=positions.get(a),v=positions.get(b);
+    const x=u.x+w/2,z=v.x+w/2;
+    const start=u.y+h,end=v.y-2,mid=(start+end)/2;
+    let d='M'+x+' '+start+' C'+x+' '+mid+' '+z+' '+mid+' '+z+' '+end;
+    if(v.y-u.y!==dy){
+      const lane=(x+z<0?-1:1)*(maxWidth*dx/2+16+paths.length%7*12);
+      d='M'+x+' '+start+' C'+x+' '+(start+25)+' '+lane+' '+start+' '+lane+' '+(start+21)+' L'+lane+' '+(end-21)+' C'+lane+' '+end+' '+z+' '+(end-25)+' '+z+' '+end;
+    }
+    paths.push({a,b,d});
+  }
+  function highlight(id){
+    for(const edge of paths)edge.path?.remove();
+    for(const strong of [false,true])for(const e of paths){
+      if((e.a===id||e.b===id)!==strong)continue;
+      e.path=wire(e.d,strong?(e.a===id?'out':'in'):'faint');
+      e.path.style.opacity=strong?1:.4;
+      scene.insertBefore(e.path,scene.querySelector('.node, text'));
+    }
+  }
+  if(isolated.length){
+    text(scene,0,y-4,Links.length?'NO DECLARED LINKS':'Declare a link with workit edge <consumer> <dependency>',12,gray,600,'middle');
+    y+=14;
+    for(let i=0;i<isolated.length;i+=5){row(isolated.slice(i,i+5));y-=20}
+  }
+  for(const b of positions.values()){
+    const g=card(b,true);
+    g.onmouseenter=g.onfocus=()=>highlight(b.id);
+    g.onmouseleave=g.onblur=()=>highlight(selected);
+  }
+  highlight(selected);
+}
+function transform(){
+  scene.setAttribute('transform','translate('+tx+' '+ty+') scale('+scale+')');
+  $('percent').textContent=Math.round(scale*100)+'%';
+}
+function fit(){
+  if(!bounds)return;
+  const w=svg.clientWidth,h=svg.clientHeight-45;
+  scale=Math.min(1.35,Math.max(.01,Math.min((w-38)/bounds.width,(h-30)/bounds.height)));
+  tx=w/2-(bounds.x+bounds.width/2)*scale;
+  ty=h/2-(bounds.y+bounds.height/2)*scale;
+  transform();
+}
+function draw(){
+  if(!ids.length){
+    $('empty').hidden=false;
+    document.querySelectorAll('button,select').forEach(el=>el.disabled=true);
+    return;
+  }
+  details();
+  scene.replaceChildren();
+  if(overview)overviewGraph();else neighborhood();
+  bounds=scene.getBBox();
+  fit();
+}
+function zoom(factor,x=svg.clientWidth/2,y=svg.clientHeight/2){
+  const next=Math.max(.02,Math.min(6,scale*factor));
+  tx=x+(tx-x)*next/scale;ty=y+(ty-y)*next/scale;
+  scale=next;transform();
+}
+$('plus').onclick=()=>zoom(1.2);
+$('minus').onclick=()=>zoom(1/1.2);
+$('fit').onclick=fit;
+svg.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const r=svg.getBoundingClientRect();
+  zoom(Math.exp(-e.deltaY*.0018),e.clientX-r.left,e.clientY-r.top);
+},{passive:false});
+let drag,moved=false;
+svg.onpointerdown=e=>{
+  if(e.button!==0)return;
+  moved=false;drag={x:e.clientX,y:e.clientY,tx,ty};
+};
+svg.onpointermove=e=>{
+  if(!drag)return;
+  if(e.buttons===0){drag=null;return}
+  const x=e.clientX-drag.x,y=e.clientY-drag.y;
+  if(!moved && Math.hypot(x,y)<4)return;
+  moved=true;svg.setPointerCapture(e.pointerId);svg.classList.add('drag');
+  tx=drag.tx+x;ty=drag.ty+y;transform();
+};
+window.onpointerup=window.onpointercancel=()=>{drag=null;svg.classList.remove('drag')};
+$('export').onclick=()=>{
+  const copy=svg.cloneNode(true),b=bounds;
+  copy.querySelector('#scene').removeAttribute('transform');
+  copy.setAttribute('viewBox',[b.x-26,b.y-26,b.width+52,b.height+52].join(' '));
+  copy.setAttribute('width',b.width+52);
+  copy.setAttribute('height',b.height+52);
+  const background=mark(copy,'rect',{x:b.x-26,y:b.y-26,width:b.width+52,height:b.height+52,fill:'#f8fafb'});
+  copy.prepend(background);
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}));
+  a.download='workit-'+(overview?'overview':base(selected))+'.svg';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+drawList();
+draw();
+new ResizeObserver(draw).observe($('pane'));
+</script>
+</html>

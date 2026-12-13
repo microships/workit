@@ -5,7 +5,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"github.com/cohesian-tools/workit/internal/workspace"
+	"github.com/microships/workit/internal/workspace"
 	"github.com/spf13/cobra"
 	"io"
 	"os"
@@ -113,6 +113,87 @@ func New(service workspace.Service, version string) *cobra.Command {
 		return service.Remove(ctx, dir, args[0], options)
 	}))
 	root.AddCommand(node)
+
+	var removeEdge bool
+	edge := leaf("edge <consumer> <dependency>", "Declare that one repository consumes another", cobra.ExactArgs(2), true, func(ctx context.Context, dir string, args []string, options workspace.Options) (workspace.Plan, []workspace.Result, error) {
+		return service.Edge(ctx, dir, args[0], args[1], removeEdge, options)
+	})
+	edge.Long = `workit edge A B records that repository A consumes B in .workit.toml.
+Use unique checkout names or workspace-relative paths. The consumer must
+be in scope. Use ./name for a top-level checkout if names collide.
+
+  workit edge app engine
+  workit graph show app
+  workit edge app engine --remove`
+	edge.Flags().BoolVar(&removeEdge, "remove", false, "Remove this dependency without touching either checkout")
+	root.AddCommand(edge)
+
+	graph := newGroup("graph", "Explore declared dependencies and consumers")
+	var reverse, noStatus bool
+	var format string
+	show := &cobra.Command{Use: "show [repository]", Short: "Draw declared repository dependencies as a 2D graph", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		dir, err := cwd()
+		if err != nil {
+			return err
+		}
+		if format != "diagram" && format != "tree" && format != "svg" && format != "html" {
+			return fmt.Errorf("unknown graph format %q (use diagram, tree, svg or html)", format)
+		}
+		var focus string
+		if len(args) > 0 {
+			focus = args[0]
+		}
+		report, err := service.Graph(cmd.Context(), dir, focus, reverse, !noStatus)
+		if err == nil || len(report.Roots) > 0 {
+			if format == "html" {
+				page, renderErr := graphHTML(report, reverse, focus)
+				if renderErr != nil {
+					return renderErr
+				}
+				if _, writeErr := cmd.OutOrStdout().Write(page); writeErr != nil {
+					return writeErr
+				}
+			} else if format == "tree" {
+				printGraphTree(cmd.OutOrStdout(), report, reverse)
+			} else {
+				printDiagram(cmd.OutOrStdout(), report, reverse, format == "svg")
+			}
+		}
+		return err
+	}}
+	show.Flags().StringVar(&format, "format", "diagram", "Output format (diagram, tree, svg, html)")
+	show.Flags().BoolVar(&reverse, "reverse", false, "Follow consumers instead of dependencies")
+	show.Flags().BoolVar(&noStatus, "no-status", false, "Read only the index and skip Git checks")
+	var noOpen, skipStatus bool
+	open := &cobra.Command{Use: "open [repository]", Short: "Explore the graph in a local browser", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		dir, err := cwd()
+		if err != nil {
+			return err
+		}
+		report, err := service.Graph(cmd.Context(), dir, "", false, !skipStatus)
+		if err != nil {
+			if len(report.Roots) == 0 || cmd.Context().Err() != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.ErrOrStderr(), err)
+		}
+		var focus string
+		if len(args) > 0 {
+			focus = args[0]
+		}
+		page, err := graphHTML(report, false, focus)
+		if err != nil {
+			return err
+		}
+		if service.Viewer == nil {
+			return fmt.Errorf("browser viewer unavailable")
+		}
+		return service.Viewer.Serve(cmd.Context(), page, cmd.OutOrStdout(), !noOpen)
+	}}
+	open.Flags().BoolVar(&noOpen, "no-open", false, "Print the loopback URL without launching a browser")
+	open.Flags().BoolVar(&skipStatus, "no-status", false, "Read only the index and skip Git checks")
+	graph.AddCommand(show, open)
+	root.AddCommand(graph)
 	sync := newGroup("sync", "Compare or reconcile index and workdir")
 	sync.AddCommand(&cobra.Command{Use: "status", Short: "Show matching, index-only and workdir-only nodes", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		dir, err := cwd()
@@ -145,15 +226,19 @@ func New(service workspace.Service, version string) *cobra.Command {
 		use, name, description string
 		args                   cobra.PositionalArgs
 	}{
-		{"status", "status", "Show current branches, cached upstream divergence and local edits", cobra.NoArgs},
+		{"status", "status", "Compare main and stage with cached origin and show local edits", cobra.NoArgs},
 		{"fetch", "fetch", "Fetch origin for every target; do not merge", cobra.NoArgs},
 		{"pull <local_branch> <remote_branch>", "pull", "Fast-forward the current local branch from origin; never switch branches", cobra.ExactArgs(2)},
 		{"push", "push", "Push each current branch to its configured origin upstream; never force", cobra.NoArgs},
 	} {
 		name := definition.name
-		repo.AddCommand(leaf(definition.use, definition.description, definition.args, false, func(ctx context.Context, dir string, args []string, options workspace.Options) (workspace.Plan, []workspace.Result, error) {
+		command := leaf(definition.use, definition.description, definition.args, false, func(ctx context.Context, dir string, args []string, options workspace.Options) (workspace.Plan, []workspace.Result, error) {
 			return service.Repositories(ctx, dir, name, args, options)
-		}))
+		})
+		if name == "status" {
+			command.Flags().BoolP("verbose", "v", false, "Show full HEAD, upstream and worktree details")
+		}
+		repo.AddCommand(command)
 	}
 	root.AddCommand(repo)
 	void := newGroup("void", "Manage root quarantine")

@@ -1,7 +1,7 @@
 package index
 
 import (
-	"github.com/cohesian-tools/workit/internal/graph"
+	"github.com/microships/workit/internal/graph"
 	"os"
 	"path/filepath"
 	"testing"

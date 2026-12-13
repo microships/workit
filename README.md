@@ -7,7 +7,8 @@ Workit is a Go + Cobra CLI for a tree of independent Git repositories. A single
 registered ancestor and its subtree. Repositories need no Workit metadata.
 
 Workit compares the index and workdir with `sync status` and reports local Git
-state with `repo status`. Help, plans and results use the same tree layout.
+state with `repo status`. Declare dependencies with `edge` and follow them in
+either direction with `graph show`.
 
 ## Run and install
 
@@ -15,14 +16,14 @@ Requires Go 1.25+ and Git. GitHub authentication stays external: use
 `gh auth login` / `gh auth setup-git` for HTTPS, or an SSH key for SSH clones.
 
 ```sh
-go install github.com/cohesian-tools/workit@v0.2.0
+go install github.com/microships/workit@v0.3.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 workit --version
 ```
 
 If you set GOBIN, put that directory on PATH instead. Go builds for the current
 computer/phone. On Termux, install Go and Git with `pkg install golang git` and
-build natively; the current public module can also be installed with `@latest`.
+build natively.
 
 From a source checkout:
 
@@ -32,6 +33,11 @@ go test -race ./...
 go build -o bin/workit ./cmd/workit
 go install ./cmd/workit
 ```
+
+Workit v0.3.0 adds dependency graphs, a local browser viewer and the branch
+matrix. Its Go module moved from `github.com/cohesian-tools/workit` to
+`github.com/microships/workit`. Existing v1 indexes still load. Upgrade all
+clients before adding the first edge because v0.2.0 rejects `[[edges]]`.
 
 Both source entry points share the same composition root. Native macOS and
 Linux behavior is covered by CI; Android/Termux runtime tests have not been run.
@@ -68,6 +74,10 @@ workit
 ├── node
 │   ├── add <name|owner/repository.git>
 │   └── remove <name>
+├── edge <consumer> <dependency> [--remove]
+├── graph
+│   ├── open [repository] [--no-open] [--no-status]
+│   └── show [repository] [--reverse] [--no-status] [--format diagram|tree|svg|html]
 ├── sync
 │   ├── index
 │   │   ├── add
@@ -77,7 +87,7 @@ workit
 │       ├── add
 │       └── remove
 ├── repo
-│   ├── status
+│   ├── status [--verbose]
 │   ├── fetch
 │   ├── pull <local_branch> <remote_branch>
 │   └── push
@@ -94,6 +104,10 @@ for automation. Bare groups show help and perform no reconciliation.
 |---|---|
 | `node add` | Create namespace / clone repository, then register it |
 | `node remove` | Quarantine physical subtree, then unregister it |
+| `edge <consumer> <dependency>` | Record that the first checkout consumes the second |
+| `edge <consumer> <dependency> --remove` | Remove that dependency after confirmation |
+| `graph open` | Explore the selected scope in a local browser |
+| `graph show` | Follow repository dependencies with cached Git status |
 | `sync status` | Compare index and workdir in the selected scope |
 | `sync index add` | Register discovered, identifiable nodes |
 | `sync index prune` | Unregister missing nodes; keep physical content |
@@ -125,7 +139,7 @@ Unmarked ancestors provide directory context. For example, a registered
 ✅ Inner · index & workdir
 ./ ✅
 └── tools/ ✅
-    └── workit ✅ cohesian-tools/workit
+    └── workit ✅ microships/workit
 
 ☑️ Outer · index only
 ./
@@ -142,22 +156,117 @@ From inside a registered checkout, status compares that checkout's identity
 and stops at its Git boundary. Scan errors and identity or kind conflicts stop
 the comparison with an error.
 
+## Dependency graph
+
+### Browser
+
+Run `workit graph open` at the workspace root. Workit starts a read-only
+snapshot on a random loopback port, prints the URL, and opens the default
+browser. Press Ctrl+C to stop it. Run the command again to pick up new
+edges or Git changes. Use `--no-open` to launch the server without opening
+a browser, or `--no-status` to skip Git inspection.
+
+- **Focus** starts with the most connected repository. Give a name or path
+  to select a different starting point, for example `workit graph open app`.
+  The graph retains the selected directory scope. Click a neighbor to follow
+  its links. Arrows point from consumers to dependencies.
+- **Overview** includes every repository in the report. Hover or focus a
+  repository to highlight its links. Search by path in the sidebar, drag
+  to pan, use the wheel to zoom, or fit the graph to the window.
+- **Export SVG** saves the current diagram. To keep the interactive viewer
+  as a standalone file, run `workit graph show --format html > graph.html`.
+  The file works offline and contains the displayed repository names,
+  dependencies and Git status. Review it before sharing.
+
+### Declaring links
+
+`A → B` means A consumes B. For example, in a workspace with four registered
+repositories, two apps can use the same engine and the engine can use specs.
+
+```sh
+workit edge app engine --dry-run
+workit edge app engine
+workit edge cli engine
+workit edge engine specs
+workit graph show
+```
+
+Each `edge` command saves a directed link in the root `.workit.toml`. Both
+endpoints must already be registered. `graph show` draws each repository once,
+so the arrows from app and cli end at the same engine. The default diagram
+includes Git status in each box. For just the topology, use
+`workit graph show --no-status`.
+
+```text
+╭─────────╮   ╭─────────╮
+│   app   │   │   cli   │
+╰────┬────╯   ╰────┬────╯
+     │             │
+     ╰──╮     ╭────╯
+        ▼     ▼
+      ╭─────────╮
+      │ engine  │
+      ╰────┬────╯
+           │
+           │
+           ▼
+      ╭─────────╮
+      │  specs  │
+      ╰─────────╯
+```
+
+- Use a unique checkout name or a workspace-relative path such as `sdk/engine`.
+  Use `./engine` for a top-level checkout if names collide. The consumer must
+  be in the selected scope. Its dependency can be anywhere in the index.
+- `workit graph show` starts in the current scope, includes isolated checkouts
+  and follows declared dependencies across namespaces. `workit graph show app`
+  selects one starting checkout by name or path from anywhere in the workspace.
+  Long links and cycles run along the right side. A `╪` marks a crossing.
+  Every arrow points to the dependency, including in reverse views.
+- `workit graph show specs --reverse` traces direct and indirect consumers.
+  Add `--no-status` to read just the index, even without local checkouts.
+- `workit graph show --format svg > dependencies.svg` saves a standalone
+  vector diagram for a larger workspace. Use `--format tree` for an indented
+  view with shared nodes and cycles marked. All formats work without Graphviz.
+- `workit edge app engine --remove` removes the link after confirmation.
+  Remove links before unregistering either endpoint with `node remove` or
+  `sync index prune`. Dependency edges never change Git operation targets.
+
 ## Git forest
 
-`workit repo status` shows each registered checkout's local branch, its cached
-upstream and three groups of indicators. Status uses the local tracking ref.
-Run `workit repo fetch` to refresh it first when needed.
+`workit repo status` shows the directory tree. Both status views use local
+refs, including the cached `origin` refs from the last fetch. They never switch
+branches or fetch. Run `workit repo fetch` separately to refresh those refs.
 
-| Group | Indicators |
+| Cell | Comparison |
 |---|---|
-| `head` | ✅ synced, ⬆️ ahead, ⬇️ behind, ↔️ unsynced when both sides have commits past a common ancestor |
-| `stage` | ✅ no changes, ☑️ staged changes, ⚠️ unstaged or untracked changes. Both change markers can appear together. |
-| `conflicts` | ✅ none, ⚠️ unresolved conflicts with a count |
+| `main` | Local main vs origin/main |
+| `stage` | Local stage vs origin/stage |
+| `stage/main local` | Local stage vs local main |
+| `stage/main origin` | origin/stage vs origin/main |
 
-HEAD also reports detached or unborn branches, a missing or unavailable
-upstream, and divergence with no visible common ancestor. Git's normal untracked
-mode can count an untracked directory as one entry. Repository errors are shown
-at the affected node and produce a nonzero exit status.
+`=` means synced. `↑2↓1` means the first side has two commits the second lacks
+and the second has one commit the first lacks. `!` indicates no visible common
+ancestor. `local only`, `origin only` and `—` identify missing refs or unavailable
+comparisons. For example, this app has one unpushed stage commit and a clean
+worktree. Its two cached origin branches still match.
+
+```text
+╭─────────────────────────────────╮
+│ app                             │
+│ @stage · clean                  │
+│ main =   stage ↑1               │
+│ stage/main  local ↑1  origin =  │
+╰─────────────────────────────────╯
+```
+
+The checkout line shows the current branch and counts staged, unstaged,
+untracked and conflicting entries. Git can count an untracked directory as one
+entry. Feature branches and nonstandard upstreams show their own divergence.
+Detached HEAD, unborn branches and missing upstreams are labeled explicitly.
+Use `workit repo status -v` for the full HEAD, upstream, staging and conflict
+indicators. Errors appear beside affected repositories and cause a nonzero
+exit status. Set `NO_COLOR=1` for plain terminal output. Pipes use plain text.
 
 Fetch updates `origin`, without merging. Pull requires a committed current local
 branch matching its first argument and a clean checkout including untracked

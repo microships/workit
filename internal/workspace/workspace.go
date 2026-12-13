@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/cohesian-tools/workit/internal/graph"
+	"github.com/microships/workit/internal/graph"
 	"os"
 	"path"
 	"path/filepath"
@@ -265,15 +265,11 @@ func (s Service) Repositories(ctx context.Context, directory, operation string, 
 		}
 		for _, step := range plan.Steps {
 			result := Result{Step: step}
-			result.Err = s.identity(ctx, root, step.Node)
-			if result.Err == nil {
+			if operation == "status" {
+				result = s.inspect(ctx, root, step)
+			} else if result.Err = s.identity(ctx, root, step.Node); result.Err == nil {
 				directory := filepath.Join(root, filepath.FromSlash(step.Node.Path))
-				if operation == "status" {
-					state, err := s.Git.Inspect(ctx, directory)
-					result.State, result.Err = &state, err
-				} else {
-					result.Output, result.Err = s.Git.Run(ctx, directory, operation, args)
-				}
+				result.Output, result.Err = s.Git.Run(ctx, directory, operation, args)
 			}
 			if result.Err != nil {
 				failures = append(failures, fmt.Errorf("%s: %w", step.Node.Path, result.Err))

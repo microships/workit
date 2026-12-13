@@ -40,10 +40,26 @@ choices for the points it left open.
 10. **Ownership:** runtime metadata stays at the workspace root; source repos
     need no `.node` or front files. Workit does not perform an automatic legacy JSON conversion; Workspace owns
     its deliberately migrated TOML catalog.
+11. **Dependencies:** directed consumer-to-dependency edges are optional v1
+    index records keyed by checkout path. Directory parentage stays independent.
+    Display follows links from scoped roots. Terminal and SVG diagrams use
+    the same layered layout with one box per checkout. Back edges bypass
+    intervening rows, preserving cycles. Tree output marks repeated visits.
+    Git inspection runs once per expanded checkout. A focused graph explicitly
+    selects a new starting point. Editing requires an in-scope consumer.
+12. **Branch status:** compare local and cached origin tips for main and stage,
+    plus stage against main on both sides. Read refs by full name, count commits
+    by object ID and distinguish missing refs from equality. Merge and push
+    preflight continue to inspect only the current branch.
+13. **Browser:** `graph open` serves a single embedded HTML snapshot at a
+    random path and port on IPv4 loopback. It exposes no repository files
+    or mutations. The CLI serializes paths, links and display status. The
+    viewer adapter owns the HTTP listener and system browser launcher.
+    The offline HTML export uses the same browser rendering code.
 
 ## Packages
 
-`graph` owns pure tree semantics. `workspace` owns use cases, plans and adapter
+`graph` owns pure tree and dependency semantics. `workspace` owns use cases, plans and adapter
 interfaces. `index`, `workdir`, `void` and `git` implement those ports. `cli`
 constructs Cobra commands and presents results. `app` is a small composition
 root shared by root and cmd/workit entry points, allowing both conventional

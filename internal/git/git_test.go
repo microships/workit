@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/microships/workit/internal/workspace"
 )
 
 func gitCmd(t *testing.T, dir string, args ...string) string {
@@ -186,5 +188,70 @@ func TestPushUsesOnlyExplicitUpstream(t *testing.T) {
 	}
 	if gitCmd(t, a, "ls-remote", "origin", "refs/heads/main") != gitCmd(t, a, "rev-parse", "HEAD")+"\trefs/heads/main" {
 		t.Fatal("upstream was not updated")
+	}
+}
+
+func TestMatrixReadsBothBranchesWithoutSwitchingOrFetching(t *testing.T) {
+	a, b, _ := fixture(t)
+	inspect := func() workspace.RepoState {
+		t.Helper()
+		s, err := (Client{}).Inspect(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	equal := workspace.Comparison{Left: true, Right: true}
+	if got := inspect().Branches; got != (workspace.BranchMatrix{
+		Main: equal, Local: workspace.Comparison{Right: true}, Origin: workspace.Comparison{Right: true},
+	}) {
+		t.Fatal("missing stage mistaken for synced", got)
+	}
+
+	gitCmd(t, b, "switch", "-c", "stage")
+	commit(t, b, "remote", "remote stage")
+	gitCmd(t, b, "push", "-u", "origin", "stage")
+	if got := inspect().Branches.Stage; got.Right {
+		t.Fatal("inspection refreshed remote refs")
+	}
+	gitCmd(t, a, "fetch", "origin")
+	if got := inspect().Branches.Stage; got.Left || !got.Right {
+		t.Fatal("missing remote-only stage", got)
+	}
+	gitCmd(t, a, "switch", "-c", "stage", "--no-track", "main")
+	commit(t, a, "local", "local stage")
+	commit(t, a, "local", "more local stage")
+	gitCmd(t, a, "switch", "--detach", "main")
+	before := gitCmd(t, a, "rev-parse", "HEAD")
+	s := inspect()
+	want := workspace.BranchMatrix{
+		Main:   equal,
+		Stage:  workspace.Comparison{Left: true, Right: true, Ahead: 2, Behind: 1},
+		Local:  workspace.Comparison{Left: true, Right: true, Ahead: 2},
+		Origin: workspace.Comparison{Left: true, Right: true, Ahead: 1},
+	}
+	if s.Branches != want || s.Branch != "(detached)" || gitCmd(t, a, "rev-parse", "HEAD") != before || gitCmd(t, a, "branch", "--show-current") != "" {
+		t.Fatalf("detached comparison: %+v", s)
+	}
+	gitCmd(t, a, "update-ref", "-d", "refs/remotes/origin/stage")
+	gitCmd(t, a, "branch", "-f", "main", "stage")
+	if got := inspect().Branches; got.Stage.Right || !got.Stage.Left || got.Local != equal || got.Main.Ahead != 2 {
+		t.Fatalf("local only: %+v", got)
+	}
+}
+
+func TestMatrixUnbornAndUnrelated(t *testing.T) {
+	dir := t.TempDir()
+	gitCmd(t, dir, "init", "-b", "main")
+	state, err := (Client{}).Inspect(context.Background(), dir)
+	if err != nil || state.HasCommit || state.Branches != (workspace.BranchMatrix{}) {
+		t.Fatalf("unborn: %+v %v", state, err)
+	}
+	commit(t, dir, "base", "main")
+	gitCmd(t, dir, "switch", "--orphan", "stage")
+	commit(t, dir, "other", "stage")
+	state, err = (Client{}).Inspect(context.Background(), dir)
+	if err != nil || !state.Branches.Local.Unrelated || state.Branches.Local.Ahead != 1 || state.Branches.Local.Behind != 1 {
+		t.Fatalf("unrelated: %+v %v", state, err)
 	}
 }

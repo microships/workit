@@ -8,13 +8,14 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/cohesian-tools/workit/internal/graph"
-	"github.com/cohesian-tools/workit/internal/workspace"
+	"github.com/microships/workit/internal/graph"
+	"github.com/microships/workit/internal/workspace"
 	"github.com/spf13/cobra"
 )
 
 type treeLine struct {
 	label    string
+	note     string
 	children []*treeLine
 }
 
@@ -22,6 +23,13 @@ func printTree(out io.Writer, root *treeLine) {
 	fmt.Fprintln(out, root.label)
 	var printChildren func(*treeLine, string)
 	printChildren = func(parent *treeLine, indent string) {
+		if parent.note != "" {
+			prefix := "  "
+			if len(parent.children) > 0 {
+				prefix = "│ "
+			}
+			fmt.Fprintln(out, indent+prefix+parent.note)
+		}
 		for i, child := range parent.children {
 			branch, continuation := "├── ", "│   "
 			if i == len(parent.children)-1 {
@@ -47,6 +55,7 @@ func scopeLabel(selected graph.Node) string {
 
 type nodeLine struct {
 	label  string
+	note   string
 	detail []string
 }
 
@@ -74,7 +83,7 @@ func printPaths(out io.Writer, selected graph.Node, nodes map[string]nodeLine, e
 	for _, relative := range paths {
 		entry := nodes[relative]
 		line := lookup(relative)
-		line.label = entry.label
+		line.label, line.note = entry.label, entry.note
 		for _, detail := range entry.detail {
 			line.children = append(line.children, &treeLine{label: detail})
 		}
@@ -143,14 +152,25 @@ func printResults(cmd *cobra.Command, plan workspace.Plan, results []workspace.R
 	for _, node := range plan.Nodes {
 		nodes[node.Path] = nodeLine{label: nodeLabel(plan.Selected, node)}
 	}
+	style := statusStyle(cmd.OutOrStdout())
+	verbose, _ := cmd.Flags().GetBool("verbose")
+	if len(results) > 0 && results[0].Step.Action == "status" {
+		printLegend(cmd.OutOrStdout())
+	}
 	for _, result := range results {
 		node := result.Step.Node
 		label := nodeLabel(plan.Selected, node)
+		var note string
 		switch {
 		case result.Err != nil:
 			label += " · ⚠️ " + result.Step.Action + " failed"
 		case result.State != nil:
-			label += " · " + repoStatus(*result.State)
+			info := style.compactHead(*result.State)
+			if verbose {
+				info = repoStatus(*result.State)
+			}
+			label += "  " + info
+			note = style.matrix(result.State.Branches)
 		default:
 			label += " · ✅ " + result.Step.Action
 		}
@@ -161,7 +181,7 @@ func printResults(cmd *cobra.Command, plan workspace.Plan, results []workspace.R
 		if result.Err != nil {
 			detail = append(detail, strings.Split(result.Err.Error(), "\n")...)
 		}
-		nodes[node.Path] = nodeLine{label: label, detail: detail}
+		nodes[node.Path] = nodeLine{label: label, note: note, detail: detail}
 	}
 	printPaths(cmd.OutOrStdout(), plan.Selected, nodes, "No changes applied.")
 }

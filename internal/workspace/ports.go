@@ -3,7 +3,9 @@ package workspace
 
 import (
 	"context"
-	"github.com/cohesian-tools/workit/internal/graph"
+	"io"
+
+	"github.com/microships/workit/internal/graph"
 )
 
 type Store interface {
@@ -37,7 +39,20 @@ type Quarantine interface {
 
 type Receipt struct{ Original, Payload, Entry string }
 
+// Comparison counts commits unique to each side (left ahead, right behind).
+type Comparison struct {
+	Left, Right   bool
+	Ahead, Behind int
+	Unrelated     bool
+}
+
+type BranchMatrix struct {
+	Main, Stage   Comparison // local vs cached origin
+	Local, Origin Comparison // stage vs main on each side
+}
+
 type RepoState struct {
+	Branches                                              BranchMatrix
 	Branch, Upstream                                      string
 	HasCommit, HasComparison, Unrelated                   bool
 	Ahead, Behind, Staged, Unstaged, Untracked, Conflicts int
@@ -68,9 +83,14 @@ type Options struct {
 	Approve func(Plan) error
 }
 
+type Viewer interface {
+	Serve(ctx context.Context, html []byte, out io.Writer, open bool) error
+}
+
 type Service struct {
-	Store Store
-	Disk  Disk
-	Git   Git
-	Void  Quarantine
+	Viewer Viewer
+	Store  Store
+	Disk   Disk
+	Git    Git
+	Void   Quarantine
 }
